@@ -12,3 +12,14 @@ wheels/
 
 # Private folder
 /brief
+
+# Datasets (raw API dumps + processed parquet)
+/data/
+
+# Environment variables (API keys etc.)
+.env
+
+# Pytest / coverage
+.pytest_cache/
+.coverage
+htmlcov/
