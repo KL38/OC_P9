@@ -8,7 +8,8 @@
       "Bash(pnpm --version)",
       "Bash(pnpm rebuild *)",
       "Bash(pnpm --filter @understand-anything/core build)",
-      "Bash(node *)"
+      "Bash(node *)",
+      "Bash(uv run *)"
     ]
   }
 }
