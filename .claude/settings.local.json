@@ -3,7 +3,12 @@
     "allow": [
       "WebSearch",
       "WebFetch(domain:python.langchain.com)",
-      "WebFetch(domain:docs.langchain.com)"
+      "WebFetch(domain:docs.langchain.com)",
+      "WebFetch(domain:github.com)",
+      "Bash(pnpm --version)",
+      "Bash(pnpm rebuild *)",
+      "Bash(pnpm --filter @understand-anything/core build)",
+      "Bash(node *)"
     ]
   }
 }
