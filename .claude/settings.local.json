@@ -9,7 +9,11 @@
       "Bash(pnpm rebuild *)",
       "Bash(pnpm --filter @understand-anything/core build)",
       "Bash(node *)",
-      "Bash(uv run *)"
+      "Bash(uv run *)",
+      "Bash(PYTHONIOENCODING=utf-8 uv run python -)",
+      "Bash(ls c:/Users/Kevin/projects/OC_P9/brief 2>&1; ls c:/Users/Kevin/projects/OC_P9/.claude 2>&1; ls C:/Users/Kevin/.claude 2>&1)",
+      "Read(//c/Users/Kevin/.claude/**)",
+      "Bash(findstr \".env\")"
     ]
   }
 }
