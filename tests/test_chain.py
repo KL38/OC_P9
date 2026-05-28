@@ -12,6 +12,10 @@ from datetime import datetime, timezone
 from typing import Any
 
 import pytest
+from langchain_classic.retrievers.contextual_compression import (
+    ContextualCompressionRetriever,
+)
+from langchain_community.cross_encoders import BaseCrossEncoder
 from langchain_community.vectorstores import FAISS
 from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.documents import Document
@@ -20,11 +24,12 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from src.rag.chain import (
     _future_only_filter,
     build_rag_chain,
+    build_retriever,
     format_docs,
     get_llm,
 )
@@ -79,6 +84,42 @@ class _CapturingFakeLLM(BaseChatModel):
     @property
     def _llm_type(self) -> str:
         return "capturing-fake"
+
+
+class _FakeCrossEncoder(BaseCrossEncoder, BaseModel):
+    """Stub cross-encoder used by CrossEncoderReranker.
+
+    Returns fixed scores in input order, padding with 0.0 if fewer scores
+    than pairs are provided. Lets tests assert reranker integration without
+    downloading the ~1.1 GB BAAI/bge-reranker-v2-m3 model.
+
+    Multiple inheritance mirrors ``langchain_community.cross_encoders.FakeCrossEncoder``:
+    ``BaseCrossEncoder`` (ABC) satisfies the reranker's typed field, ``BaseModel``
+    provides a Pydantic-compatible init so ``_FakeCrossEncoder(scores=[...])`` works.
+    """
+
+    scores: list[float]
+
+    def score(self, text_pairs: list[tuple[str, str]]) -> list[float]:
+        n = len(text_pairs)
+        padded = list(self.scores) + [0.0] * max(0, n - len(self.scores))
+        return padded[:n]
+
+
+@pytest.fixture(autouse=True)
+def _clear_cross_encoder_cache():
+    """Ensure each test starts and ends with a clean cross-encoder cache.
+
+    Without this, a stray real call to ``get_cross_encoder`` (from a future
+    fixture, an import-time side effect, or a misplaced ``use_reranker=True``)
+    would cache the 1.1 GB BAAI/bge-reranker-v2-m3 model for the rest of the
+    pytest session and silently break tests that depend on the fake.
+    """
+    from src.rag.chain import get_cross_encoder
+
+    get_cross_encoder.cache_clear()
+    yield
+    get_cross_encoder.cache_clear()
 
 
 def _now_ts() -> float:
@@ -214,13 +255,15 @@ def test_future_only_filter_drops_events_with_missing_timestamp():
 # ---------- build_rag_chain ----------
 
 def test_build_rag_chain_returns_runnable(vectorstore):
-    chain = build_rag_chain(vectorstore, _CapturingFakeLLM(), future_only=False)
+    chain = build_rag_chain(
+        vectorstore, _CapturingFakeLLM(), future_only=False, use_reranker=False
+    )
     assert isinstance(chain, Runnable)
 
 
 def test_chain_invokes_retriever_and_llm_with_question(vectorstore):
     llm = _CapturingFakeLLM(reply="grounded answer")
-    chain = build_rag_chain(vectorstore, llm, k=2, future_only=False)
+    chain = build_rag_chain(vectorstore, llm, k=2, future_only=False, use_reranker=False)
 
     result = chain.invoke({"question": "concert de jazz"})
 
@@ -234,7 +277,7 @@ def test_chain_invokes_retriever_and_llm_with_question(vectorstore):
 
 def test_chain_today_variable_is_injected_at_invocation(vectorstore):
     llm = _CapturingFakeLLM()
-    chain = build_rag_chain(vectorstore, llm, k=1, future_only=False)
+    chain = build_rag_chain(vectorstore, llm, k=1, future_only=False, use_reranker=False)
     chain.invoke({"question": "test"})
 
     rendered = "\n".join(m.content for m in llm.captured_messages)
@@ -246,7 +289,7 @@ def test_chain_today_variable_injected_with_future_only_true(vectorstore):
     """Regression guard: the ``today`` projection must also work when the
     retriever applies the future-only filter."""
     llm = _CapturingFakeLLM()
-    chain = build_rag_chain(vectorstore, llm, k=2, future_only=True)
+    chain = build_rag_chain(vectorstore, llm, k=2, future_only=True, use_reranker=False)
     chain.invoke({"question": "test"})
 
     rendered = "\n".join(m.content for m in llm.captured_messages)
@@ -265,7 +308,7 @@ def test_chain_with_future_only_excludes_past_events(tmp_path):
     )
 
     llm = _CapturingFakeLLM()
-    chain = build_rag_chain(vs, llm, k=5, future_only=True)
+    chain = build_rag_chain(vs, llm, k=5, future_only=True, use_reranker=False)
     chain.invoke({"question": "événement"})
 
     rendered = "\n".join(m.content for m in llm.captured_messages)
@@ -282,7 +325,75 @@ def test_chain_handles_empty_retrieval(tmp_path):
     )
 
     llm = _CapturingFakeLLM(reply=NO_RESULT_REPLY)
-    chain = build_rag_chain(vs, llm, k=5, future_only=True)
+    chain = build_rag_chain(vs, llm, k=5, future_only=True, use_reranker=False)
 
     result = chain.invoke({"question": "anything"})
     assert result == NO_RESULT_REPLY
+
+
+# ---------- reranker (build_retriever) ----------
+
+def test_build_retriever_without_reranker_returns_base_retriever(vectorstore):
+    """When use_reranker=False, the helper returns the FAISS retriever directly
+    (no compression wrapping). This is the "archive" path used by notebook 03."""
+    retriever = build_retriever(vectorstore, use_reranker=False, future_only=False)
+    assert not isinstance(retriever, ContextualCompressionRetriever)
+
+
+def test_build_retriever_with_reranker_wraps_in_compression(vectorstore, monkeypatch):
+    """When use_reranker=True, the helper wraps the FAISS retriever in a
+    ContextualCompressionRetriever backed by a CrossEncoderReranker.
+
+    The cross-encoder is mocked to avoid downloading the 1.1 GB
+    BAAI/bge-reranker-v2-m3 model in CI.
+    """
+    monkeypatch.setattr(
+        "src.rag.chain.get_cross_encoder",
+        lambda model_name: _FakeCrossEncoder(scores=[0.9, 0.5, 0.1]),
+    )
+    retriever = build_retriever(
+        vectorstore, use_reranker=True, k=2, fetch_k=10, future_only=False
+    )
+    assert isinstance(retriever, ContextualCompressionRetriever)
+
+
+def test_build_retriever_with_reranker_keeps_top_k(vectorstore, monkeypatch):
+    """The reranker reduces the FAISS candidate pool down to top-k by score.
+    With k=1 and 3 indexed docs, exactly one doc reaches the chain."""
+    monkeypatch.setattr(
+        "src.rag.chain.get_cross_encoder",
+        lambda model_name: _FakeCrossEncoder(scores=[0.9, 0.5, 0.1]),
+    )
+    retriever = build_retriever(
+        vectorstore, use_reranker=True, k=1, fetch_k=10, future_only=False
+    )
+    docs = retriever.invoke("anything")
+    assert len(docs) == 1
+
+
+def test_build_rag_chain_with_reranker_invokes_chain_end_to_end(vectorstore, monkeypatch):
+    """End-to-end exercise of build_rag_chain with use_reranker=True.
+
+    Verifies that the ContextualCompressionRetriever wraps cleanly into the
+    LCEL pipeline, that the cross-encoder is invoked through the compression
+    layer, and that the LLM ultimately receives a prompt containing the
+    reranked context. Catches wiring regressions that the per-component tests
+    (build_retriever in isolation, build_rag_chain with use_reranker=False)
+    would miss.
+    """
+    monkeypatch.setattr(
+        "src.rag.chain.get_cross_encoder",
+        lambda model_name: _FakeCrossEncoder(scores=[0.9, 0.5, 0.1]),
+    )
+    llm = _CapturingFakeLLM(reply="reranked answer")
+    chain = build_rag_chain(
+        vectorstore, llm, k=2, fetch_k=10, future_only=False, use_reranker=True
+    )
+
+    result = chain.invoke({"question": "concert de jazz"})
+
+    assert result == "reranked answer"
+    # The LLM saw a prompt containing the reranked context (at least one source URL)
+    rendered = "\n".join(m.content for m in llm.captured_messages)
+    assert "concert de jazz" in rendered
+    assert "openagenda.com/example/" in rendered

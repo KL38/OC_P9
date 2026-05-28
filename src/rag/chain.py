@@ -3,6 +3,10 @@
 The chain takes a dict ``{"question": "..."}`` and returns the answer string.
 Both ``invoke`` and ``stream`` are supported (preparation for the FastAPI
 streaming endpoint in step 5).
+
+The retriever can optionally be wrapped by a cross-encoder reranker
+(``BAAI/bge-reranker-v2-m3`` by default) — see ``build_retriever`` and the
+``use_reranker`` flag on ``build_rag_chain``.
 """
 
 from __future__ import annotations
@@ -10,14 +14,21 @@ from __future__ import annotations
 import logging
 import os
 from datetime import datetime, timezone
+from functools import lru_cache
 from operator import itemgetter
 from typing import Any
 
 from dotenv import load_dotenv
+from langchain_classic.retrievers.contextual_compression import (
+    ContextualCompressionRetriever,
+)
+from langchain_classic.retrievers.document_compressors import CrossEncoderReranker
+from langchain_community.cross_encoders import HuggingFaceCrossEncoder
 from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
 from langchain_core.output_parsers import StrOutputParser
+from langchain_core.retrievers import BaseRetriever
 from langchain_core.runnables import Runnable, RunnableLambda
 from langchain_mistralai import ChatMistralAI
 
@@ -29,6 +40,7 @@ load_dotenv()
 
 DEFAULT_MODEL = "mistral-large-latest"
 DEFAULT_TEMPERATURE = 0.0
+DEFAULT_RERANKER_MODEL = "BAAI/bge-reranker-v2-m3"
 
 logger = logging.getLogger(__name__)
 
@@ -92,23 +104,99 @@ def _current_date_str(_input: Any) -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
+@lru_cache(maxsize=4)
+def get_cross_encoder(
+    model_name: str = DEFAULT_RERANKER_MODEL,
+    device: str | None = None,
+) -> HuggingFaceCrossEncoder:
+    """Lazy-singleton wrapper around HuggingFaceCrossEncoder.
+
+    The first call downloads the model (~2.3 GB for bge-reranker-v2-m3) into
+    the HuggingFace cache and instantiates it; subsequent calls in the same
+    process return the same instance. Cache size of 4 covers test fakes and
+    an occasional A/B comparison.
+
+    When ``device`` is left to its default (``None``), CUDA is used if a GPU
+    is available, otherwise CPU. Explicit ``"cpu"`` or ``"cuda"`` strings
+    override the autodetection — useful for benchmarking or for aligning a
+    Docker CPU runtime with the development environment.
+    """
+    import torch  # local import — keeps module import fast for non-reranker paths
+
+    resolved_device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+    logger.info(
+        "Loading cross-encoder model: %s on device=%s", model_name, resolved_device
+    )
+    return HuggingFaceCrossEncoder(
+        model_name=model_name,
+        model_kwargs={"device": resolved_device},
+    )
+
+
+def build_retriever(
+    vectorstore: FAISS,
+    k: int = 5,
+    fetch_k: int = 100,
+    future_only: bool = True,
+    use_reranker: bool = True,
+    reranker_model: str = DEFAULT_RERANKER_MODEL,
+) -> BaseRetriever:
+    """Build a retriever, optionally wrapped by a cross-encoder reranker.
+
+    - Without a reranker (``use_reranker=False``): FAISS fetches ``fetch_k``
+      candidates, applies the optional future-only filter, returns the top-``k``
+      docs sorted by vector similarity.
+    - With a reranker (default): FAISS fetches ``fetch_k`` candidates and the
+      base retriever returns all of them that pass the filter (up to
+      ``fetch_k``). The cross-encoder then scores each (query, doc) pair and
+      keeps the top-``k``. Over-fetching gives the reranker a wide enough pool
+      to rescue documents that vector similarity mis-ranked on noisy queries.
+    """
+    base_search_k = fetch_k if use_reranker else k
+    search_kwargs: dict[str, Any] = {"k": base_search_k, "fetch_k": fetch_k}
+    if future_only:
+        search_kwargs["filter"] = _future_only_filter
+    base_retriever = vectorstore.as_retriever(search_kwargs=search_kwargs)
+
+    if not use_reranker:
+        return base_retriever
+
+    compressor = CrossEncoderReranker(
+        model=get_cross_encoder(reranker_model),
+        top_n=k,
+    )
+    return ContextualCompressionRetriever(
+        base_compressor=compressor,
+        base_retriever=base_retriever,
+    )
+
+
 def build_rag_chain(
     vectorstore: FAISS,
     llm: BaseChatModel,
     k: int = 5,
-    fetch_k: int = 50,
+    fetch_k: int = 100,
     future_only: bool = True,
+    use_reranker: bool = True,
+    reranker_model: str = DEFAULT_RERANKER_MODEL,
 ) -> Runnable:
     """Build a grounded RAG chain (LCEL) ready to invoke or stream.
 
     The chain expects ``{"question": "..."}`` as input and returns a string.
     When future_only is True, the retriever filters events whose
     lastdate_end_ts >= now(UTC) at the moment of each invocation.
+
+    When use_reranker is True (default), a cross-encoder reranks the FAISS
+    candidate pool before the top-``k`` docs reach the LLM context.
     """
-    search_kwargs: dict[str, Any] = {"k": k, "fetch_k": fetch_k}
-    if future_only:
-        search_kwargs["filter"] = _future_only_filter
-    retriever = vectorstore.as_retriever(search_kwargs=search_kwargs)
+    retriever = build_retriever(
+        vectorstore=vectorstore,
+        k=k,
+        fetch_k=fetch_k,
+        future_only=future_only,
+        use_reranker=use_reranker,
+        reranker_model=reranker_model,
+    )
 
     prompt = build_prompt_template()
 
