@@ -28,6 +28,7 @@ from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
 from langchain_core.output_parsers import StrOutputParser
+from langchain_core.rate_limiters import BaseRateLimiter
 from langchain_core.retrievers import BaseRetriever
 from langchain_core.runnables import Runnable, RunnableLambda
 from langchain_mistralai import ChatMistralAI
@@ -48,11 +49,16 @@ logger = logging.getLogger(__name__)
 def get_llm(
     model: str = DEFAULT_MODEL,
     temperature: float | None = None,
+    rate_limiter: BaseRateLimiter | None = None,
 ) -> ChatMistralAI:
     """Return a ChatMistralAI instance.
 
     Temperature is read from MISTRAL_TEMPERATURE env var if not passed,
     falling back to 0.0 for reproducibility with Ragas (step 5).
+
+    An optional ``rate_limiter`` throttles outgoing requests. It is left None in
+    the API (no artificial slow-down for users) and set by the Ragas evaluation
+    script to stay within the Mistral free-tier request rate.
     """
     api_key = os.getenv("MISTRAL_API_KEY")
     if not api_key:
@@ -66,7 +72,12 @@ def get_llm(
         temperature = float(env_value) if env_value is not None else DEFAULT_TEMPERATURE
 
     logger.info("Loading Mistral chat model: %s (temperature=%s)", model, temperature)
-    return ChatMistralAI(model=model, temperature=temperature, api_key=api_key)
+    return ChatMistralAI(
+        model=model,
+        temperature=temperature,
+        api_key=api_key,
+        rate_limiter=rate_limiter,
+    )
 
 
 def format_docs(docs: list[Document]) -> str:

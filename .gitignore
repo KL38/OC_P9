@@ -23,3 +23,7 @@ wheels/
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Ragas evaluation reports (generated artifacts; keep the folder via .gitkeep)
+/eval/reports/*
+!/eval/reports/.gitkeep

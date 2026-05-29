@@ -1,0 +1,30 @@
+name: tests
+
+# Fast unit / functional tests for the FastAPI layer.
+# The RAG chain, vectorstore and LLM are swapped via FastAPI dependency_overrides
+# and the lifespan handler is never entered, so this job makes ZERO Mistral API
+# calls and needs no secret. Runs on every push and pull request.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      # --frozen installs exactly what uv.lock pins (incl. the dev group:
+      # pytest, httpx, pytest-cov) without re-resolving dependencies.
+      - name: Sync dependencies
+        run: uv sync --frozen
+
+      - name: Run pytest
+        run: uv run pytest --cov=src --cov-report=term-missing

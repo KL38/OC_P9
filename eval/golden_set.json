@@ -1,0 +1,99 @@
+{
+  "description": "Golden set annoté pour l'évaluation Ragas du RAG Puls-Events.",
+  "annotated_against": "eval/fixtures (snapshot 2026-05-29, 1574 events Lyon)",
+  "no_result_reply": "Je ne trouve pas d'événement correspondant dans la base Puls-Events.",
+  "questions": [
+    {
+      "id": "ic1",
+      "category": "in_corpus",
+      "question": "Je cherche des événements sur l'histoire et l'archéologie de Lyon dans les mois à venir, que recommandes-tu ?",
+      "ground_truth": "Les Journées européennes de l'archéologie 2026 (13-14 juin) proposent plusieurs activités : un jeu de cartes sur l'évolution de Lyon (MuMo Musée des Moulages, Lyon 3e, et Centre Berthelot, Lyon 7e), l'Épicerie Séquentielle pour découvrir Lyon en bande dessinée (Centre Berthelot), un atelier 'Premiers pas en archéologie' pour enfants (Lugdunum, Lyon 5e) et une initiation à l'épigraphie (Centre Berthelot). Ces activités sont gratuites."
+    },
+    {
+      "id": "ic2",
+      "category": "in_corpus",
+      "question": "À quels événements publics puis-je me rendre à la Croix-Rousse en juin 2026 ?",
+      "ground_truth": "En juin 2026 à la Croix-Rousse : une visite sensorielle du jardin le 5 juin et une visite du jardin d'inspiration médiévale le 6 juin (Ferme pédagogique de La Croix-Rousse), un atelier 'Mes Évènements Emplois' le 16 juin et un événement de recrutement (employé de ménage, Family Plus) le 26 juin à l'Agence France Travail Croix-Rousse."
+    },
+    {
+      "id": "ic3",
+      "category": "in_corpus",
+      "question": "Je cherche un spectacle de danse pour le soir du 21 juin à Lyon, une recommandation ?",
+      "ground_truth": "Deux spectacles de danse ont lieu le 21 juin 2026 aux Les SUBS (Pentes de la Croix-Rousse), dans le cadre de la Saison Méditerranée 2026 : 'KMS OF RESISTANCE' de Mehdi Dahkan à 17h30 et 'SOUL(S) POWER' de Hamdi Dridi à 19h00."
+    },
+    {
+      "id": "ic4",
+      "category": "in_corpus",
+      "question": "Que faire pour la Fête de la Musique à Lyon le 21 juin 2026 ?",
+      "ground_truth": "Plusieurs événements le 21 juin 2026 pour la Fête de la Musique : une ambiance jamaïcaine / reggae au Parc Roquette (Lyon 9e), une Habesha Night au restaurant Asmara (Lyon 3e) et un concert du Quatuor Debussy à la Maison des Associations (Lyon 4e, Croix-Rousse) à 15h."
+    },
+    {
+      "id": "ic5",
+      "category": "in_corpus",
+      "question": "Y a-t-il des visites prévues pour les Journées du patrimoine à Lyon ?",
+      "ground_truth": "Pour les Journées européennes du patrimoine (18-20 septembre 2026) : une visite sur la sorcellerie et l'occultisme à la Croix-Rousse, la découverte du théâtre flottant L'Île Ô (Gerland), une visite du Théâtre Le Guignol de Lyon (Lyon 5e) et la découverte des salons de l'Hôtel de Ville (Terreaux)."
+    },
+    {
+      "id": "ic6",
+      "category": "in_corpus",
+      "question": "Y a-t-il des ateliers scientifiques sur la météo ou le climat à Lyon prochainement ?",
+      "ground_truth": "Oui : le parc météorologique pédagogique de l'ENS de Lyon est ouvert les 5 et 6 juin 2026 (Gerland), et un forum 'Eau & Climat, la réponse des territoires' se tient les 16 et 17 juin 2026 à l'ENS de Lyon."
+    },
+    {
+      "id": "oc1",
+      "category": "out_of_corpus",
+      "question": "Quels restaurants gastronomiques ouvrent à Lyon ce week-end ?",
+      "ground_truth": "Je ne trouve pas d'événement correspondant dans la base Puls-Events."
+    },
+    {
+      "id": "oc2",
+      "category": "out_of_corpus",
+      "question": "Y a-t-il des soirées électro au Sucre demain ?",
+      "ground_truth": "Je ne trouve pas d'événement correspondant dans la base Puls-Events."
+    },
+    {
+      "id": "oc3",
+      "category": "out_of_corpus",
+      "question": "Quels événements culturels à Marseille en juin 2026 ?",
+      "ground_truth": "Je ne trouve pas d'événement correspondant dans la base Puls-Events."
+    },
+    {
+      "id": "oc4",
+      "category": "out_of_corpus",
+      "question": "Quels concerts de heavy metal ont lieu à Lyon cette semaine ?",
+      "ground_truth": "Je ne trouve pas d'événement correspondant dans la base Puls-Events."
+    },
+    {
+      "id": "t1",
+      "category": "temporal",
+      "question": "Quels événements ont lieu le 23 juin 2026 à Lyon ?",
+      "ground_truth": "Le 23 juin 2026, France Travail propose un webinaire « Je découvre le certificat Google IA professionnel » de 11h à 12h, à Lyon (DR Auvergne-Rhône-Alpes, Gerland, Lyon 7e). Animé par un coach Google, il s'adresse aux personnes souhaitant utiliser l'IA dans leur quotidien, même sans expérience."
+    },
+    {
+      "id": "t2",
+      "category": "temporal",
+      "question": "Y a-t-il des événements à Lyon en octobre 2026 ?",
+      "ground_truth": "Oui. Aux Les SUBS (Pentes de la Croix-Rousse), dans le cadre de la Saison Méditerranée 2026, les 1er et 2 octobre 2026 : « SHABAAB » de Samar Haddad King (performance avec marionnettes) et « KHALIL KHALIL » de Khalil Albatran & Bilal Alkhatib (danse et musique). À l'Agence France Travail Lyon Vaise (Gorge de Loup, Lyon 9e), des ateliers création d'entreprise : « Statut social et fiscal du dirigeant » le 6 octobre, « Atelier Parcours et aides à la création et reprise d'entreprise » le 8 octobre, et « Gère ton budget ! » le 20 octobre."
+    },
+    {
+      "id": "e1",
+      "category": "edge_short",
+      "question": "Jazz ?",
+      "ground_truth": "Je ne trouve pas d'événement correspondant dans la base Puls-Events."
+    },
+    {
+      "id": "e2",
+      "category": "edge_ambiguous",
+      "question": "Quelque chose à faire ?",
+      "ground_truth": "Je ne trouve pas d'événement correspondant dans la base Puls-Events."
+    },
+    {
+      "id": "e3",
+      "category": "edge_accessibility",
+      "question": "Quels événements sont accessibles aux personnes à mobilité réduite à Lyon ?",
+      "ground_truth": "De nombreux événements de la base sont accessibles aux personnes à mobilité réduite (label « handicap moteur »), notamment plusieurs activités des Journées européennes de l'archéologie le 13 juin 2026 à Lugdunum (Lyon 5e) et au Centre Berthelot (Lyon 7e), ainsi que des visites des Journées européennes du patrimoine (18-20 septembre 2026)."
+    }
+  ]
+}
+
+

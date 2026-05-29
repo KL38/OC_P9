@@ -1,0 +1,67 @@
+name: ragas-eval
+
+# Quality gate: runs the Ragas evaluation against the FROZEN corpus
+# (eval/fixtures/index/faiss/) and the annotated golden set (eval/golden_set.json).
+#
+# This job DOES call Mistral (RAG answer generation with mistral-large + the
+# Ragas LLM judge), so it requires MISTRAL_API_KEY as a GitHub Secret and is
+# triggered deliberately — manually (workflow_dispatch) or on a release tag —
+# never on PRs. The frozen corpus guarantees the contexts match what the golden
+# set was annotated against (no re-fetch, no re-embedding).
+#
+# scripts/evaluate_rag.py exits non-zero if the in-corpus gate
+# (faithfulness / answer_relevancy >= 0.7) is not met, which fails this job.
+
+on:
+  workflow_dispatch:
+    inputs:
+      judge-model:
+        description: "Mistral model used as the Ragas judge"
+        default: "mistral-small-2506"
+      strictness:
+        description: "answer_relevancy: questions generated per answer (3-5 ideal)"
+        default: "3"
+      limit:
+        description: "Evaluate only the first N golden questions (0 = all)"
+        default: "0"
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      # --frozen installs exactly what uv.lock pins (incl. the dev group: ragas).
+      # The cross-encoder reranker auto-falls back to CPU (no GPU on the runner).
+      - name: Sync dependencies
+        run: uv sync --frozen
+
+      - name: Run Ragas evaluation (gate)
+        env:
+          JUDGE_MODEL: ${{ inputs.judge-model || 'mistral-small-2506' }}
+          STRICTNESS: ${{ inputs.strictness || '3' }}
+          LIMIT: ${{ inputs.limit || '0' }}
+        run: |
+          ARGS="--judge-model $JUDGE_MODEL --strictness $STRICTNESS"
+          if [ "$LIMIT" != "0" ]; then ARGS="$ARGS --limit $LIMIT"; fi
+          uv run python scripts/evaluate_rag.py $ARGS
+
+      # Keep the JSON + Markdown report even when the gate fails, so a failed
+      # run can be inspected from the Actions UI.
+      - name: Upload Ragas report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ragas-report
+          path: eval/reports/

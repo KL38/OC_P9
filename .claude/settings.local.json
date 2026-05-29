@@ -18,7 +18,13 @@
       "Bash(Select-String -Pattern \"langchain|sentence|torch\")",
       "PowerShell(Copy-Item notebooks\\\\03_rag_end_to_end.ipynb notebooks\\\\04_rag_with_reranker.ipynb)",
       "PowerShell(Copy-Item notebooks\\\\02_retriever_eyeball.ipynb notebooks\\\\02b_retriever_with_reranker.ipynb)",
-      "Bash(python -c \"from langchain_community.vectorstores import FAISS; import inspect; src = inspect.getsource\\(FAISS.as_retriever\\); print\\(src[:200]\\)\")"
+      "Bash(python -c \"from langchain_community.vectorstores import FAISS; import inspect; src = inspect.getsource\\(FAISS.as_retriever\\); print\\(src[:200]\\)\")",
+      "WebFetch(domain:docs.ragas.io)",
+      "WebFetch(domain:docs.mistral.ai)",
+      "WebFetch(domain:help.mistral.ai)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "Bash(gh api *)",
+      "Bash(gh auth *)"
     ]
   }
 }
