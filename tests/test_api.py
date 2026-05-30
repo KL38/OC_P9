@@ -34,7 +34,7 @@ class _FakeChain:
 
 
 def _fake_vectorstore(size: int = 3) -> SimpleNamespace:
-    """Minimal object exposing the only attribute /health reads."""
+    """Minimal object exposing the only attribute /metadata reads."""
     return SimpleNamespace(index_to_docstore_id={str(i): i for i in range(size)})
 
 
@@ -56,15 +56,23 @@ def client() -> Iterator[TestClient]:
     app.dependency_overrides.clear()
 
 
-# ---------- /health ----------
+# ---------- /metadata ----------
 
-def test_health_ok(client: TestClient) -> None:
-    resp = client.get("/health")
+def test_metadata_ok(client: TestClient) -> None:
+    """/metadata exposes the corpus identity card + active model config."""
+    app.state.snapshot_date = "2026-05-29"
+    app.state.reranker_loaded = True
+    resp = client.get("/metadata")
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "ok"
-    assert body["index_size"] > 0
-    assert body["model"] == "mistral-large-latest"
+    assert body["n_events"] > 0
+    assert body["location"] == "Lyon"
+    assert body["snapshot_date"] == "2026-05-29"
+    assert body["embedding_model"] == "mistral-embed"
+    assert body["llm_model"] == "mistral-large-latest"
+    assert body["reranker_model"]  # non-empty
+    assert body["reranker_loaded"] is True
 
 
 # ---------- /ask ----------

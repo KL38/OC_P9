@@ -1,37 +1,47 @@
 name: ragas-eval
 
-# Quality gate: runs the Ragas evaluation against the FROZEN corpus
-# (eval/fixtures/index/faiss/) and the annotated golden set (eval/golden_set.json).
+# Pipeline smoke test for the Ragas evaluation (decision "C", see README/report).
 #
-# This job DOES call Mistral (RAG answer generation with mistral-large + the
-# Ragas LLM judge), so it requires MISTRAL_API_KEY as a GitHub Secret and is
-# triggered deliberately — manually (workflow_dispatch) or on a release tag —
-# never on PRs. The frozen corpus guarantees the contexts match what the golden
-# set was annotated against (no re-fetch, no re-embedding).
+# This job PROVES the evaluation is automatable in GitHub Actions (brief: "éval
+# lancée dans une étape GitHub Actions"). It deliberately runs on a SMALL sample
+# (--limit) and WITHOUT the cross-encoder reranker, so it stays fast and never
+# times out on the free runner (no GPU, no 2.3 GB reranker download, free-tier
+# Mistral rate limits).
 #
-# scripts/evaluate_rag.py exits non-zero if the in-corpus gate
-# (faithfulness / answer_relevancy >= 0.7) is not met, which fails this job.
+# It is NOT the authoritative quality gate. The real evaluation runs locally on
+# the GPU (full golden set, reranker on, ~5 min) — that is the true quality
+# control. Running all 15 questions here would time out / crash, which is exactly
+# why we offload it to local.
+#
+# Still calls Mistral (answer generation + Ragas judge) → needs MISTRAL_API_KEY
+# as a GitHub Secret. Triggered deliberately: manually, or on a release tag. The
+# frozen corpus (eval/fixtures/index/faiss/) keeps contexts aligned with the
+# annotated golden set (no re-fetch, no re-embedding).
+#
+# scripts/evaluate_rag.py still exits non-zero if the in-corpus gate
+# (faithfulness / answer_relevancy >= 0.7) is breached on the sampled questions,
+# which fails this job — proving the gating mechanism itself is wired.
 
 on:
   workflow_dispatch:
     inputs:
+      limit:
+        description: "Number of golden questions to sample (0 = full corpus — for a deliberate manual run only)"
+        default: "3"
       judge-model:
         description: "Mistral model used as the Ragas judge"
         default: "mistral-small-2506"
       strictness:
         description: "answer_relevancy: questions generated per answer (3-5 ideal)"
         default: "3"
-      limit:
-        description: "Evaluate only the first N golden questions (0 = all)"
-        default: "0"
   push:
     tags:
       - "v*"
 
 jobs:
-  gate:
+  smoke-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     env:
       MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
     steps:
@@ -43,17 +53,18 @@ jobs:
           enable-cache: true
 
       # --frozen installs exactly what uv.lock pins (incl. the dev group: ragas).
-      # The cross-encoder reranker auto-falls back to CPU (no GPU on the runner).
       - name: Sync dependencies
         run: uv sync --frozen
 
-      - name: Run Ragas evaluation (gate)
+      # Small sample + no reranker = the CI "automation proof" (decision C).
+      # The full, reranked evaluation is run locally on the GPU.
+      - name: Run Ragas evaluation (pipeline smoke test)
         env:
           JUDGE_MODEL: ${{ inputs.judge-model || 'mistral-small-2506' }}
           STRICTNESS: ${{ inputs.strictness || '3' }}
-          LIMIT: ${{ inputs.limit || '0' }}
+          LIMIT: ${{ inputs.limit || '3' }}
         run: |
-          ARGS="--judge-model $JUDGE_MODEL --strictness $STRICTNESS"
+          ARGS="--judge-model $JUDGE_MODEL --strictness $STRICTNESS --no-reranker"
           if [ "$LIMIT" != "0" ]; then ARGS="$ARGS --limit $LIMIT"; fi
           uv run python scripts/evaluate_rag.py $ARGS
 

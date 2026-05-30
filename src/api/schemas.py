@@ -59,9 +59,18 @@ class RebuildResponse(BaseModel):
     elapsed_s: float
 
 
-class HealthResponse(BaseModel):
-    """Liveness + basic index/model info returned by ``GET /health``."""
+class MetadataResponse(BaseModel):
+    """Corpus identity card + active model config, returned by ``GET /metadata``.
+
+    Doubles as a healthcheck target: ``status`` stays ``"ok"`` so a Docker
+    ``HEALTHCHECK`` can hit this single endpoint.
+    """
 
     status: str
-    index_size: int
-    model: str
+    n_events: int
+    location: str
+    snapshot_date: str
+    embedding_model: str
+    llm_model: str
+    reranker_model: str
+    reranker_loaded: bool

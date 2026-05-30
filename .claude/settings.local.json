@@ -24,7 +24,8 @@
       "WebFetch(domain:help.mistral.ai)",
       "WebFetch(domain:raw.githubusercontent.com)",
       "Bash(gh api *)",
-      "Bash(gh auth *)"
+      "Bash(gh auth *)",
+      "WebFetch(domain:docs.streamlit.io)"
     ]
   }
 }

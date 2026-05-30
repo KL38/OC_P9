@@ -15,7 +15,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from src.api.routes import router
+from src.api.routes import parquet_snapshot_date, router
 from src.rag.chain import build_rag_chain, get_cross_encoder, get_llm
 from src.rag.embeddings import get_embeddings
 from src.rag.index import load_index
@@ -45,6 +45,7 @@ async def lifespan(app: FastAPI):
     app.state.llm = get_llm()
     app.state.parquet_path = PARQUET_PATH
     app.state.index_dir = INDEX_DIR
+    app.state.snapshot_date = parquet_snapshot_date(PARQUET_PATH)
 
     try:
         get_cross_encoder()  # warm-up the reranker model into the process cache

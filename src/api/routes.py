@@ -1,4 +1,4 @@
-"""HTTP routes for the RAG API: /ask, /ask/stream, /rebuild, /health.
+"""HTTP routes for the RAG API: /ask, /ask/stream, /rebuild, /metadata.
 
 The chain, vectorstore and llm are initialised once at startup (see
 ``main.lifespan``) and injected via ``deps`` providers. ``/rebuild`` is the only
@@ -7,9 +7,11 @@ endpoint that mutates application state, and it is protected by ``require_admin`
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections.abc import Iterator
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -23,17 +25,34 @@ from src.api.deps import get_chain, get_llm, get_vectorstore, require_admin
 from src.api.schemas import (
     AskRequest,
     AskResponse,
-    HealthResponse,
+    MetadataResponse,
     RebuildRequest,
     RebuildResponse,
 )
-from src.rag.chain import build_rag_chain
+from src.rag.chain import DEFAULT_RERANKER_MODEL, build_rag_chain
 from src.rag.documents import events_to_documents
+from src.rag.embeddings import DEFAULT_MODEL as EMBEDDING_MODEL
 from src.rag.index import build_index, refresh_index
 
 logger = logging.getLogger(__name__)
 
+# Geographic scope of the POC corpus (brief: a single city of our choice).
+LOCATION = "Lyon"
+
 router = APIRouter()
+
+
+def parquet_snapshot_date(path: Path | str) -> str:
+    """Return the parquet's last-modified date as ``YYYY-MM-DD`` (UTC).
+
+    Falls back to ``"unknown"`` if the file is missing — keeps ``/metadata``
+    answering even before the first index build.
+    """
+    try:
+        mtime = Path(path).stat().st_mtime
+    except OSError:
+        return "unknown"
+    return datetime.fromtimestamp(mtime, tz=timezone.utc).strftime("%Y-%m-%d")
 
 
 @router.post("/ask", response_model=AskResponse)
@@ -49,14 +68,17 @@ def ask(req: AskRequest, chain: Runnable = Depends(get_chain)) -> AskResponse:
 def ask_stream(req: AskRequest, chain: Runnable = Depends(get_chain)) -> StreamingResponse:
     """Stream the answer token-by-token as Server-Sent Events.
 
-    Each SSE message carries one chunk; a final ``data: [DONE]`` sentinel marks
-    completion so a browser ``EventSource`` client can close cleanly.
+    Each chunk is JSON-encoded inside the ``data:`` field so that newline-only
+    chunks (e.g. the blank line between Markdown bullets) survive transport — a
+    raw ``data: {chunk}`` framing would let those newlines be mistaken for the
+    SSE event separator and get dropped. A final ``data: [DONE]`` sentinel marks
+    completion.
     """
 
     def event_stream() -> Iterator[str]:
         for chunk in chain.stream({"question": req.question}):
             if chunk:
-                yield f"data: {chunk}\n\n"
+                yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
         yield "data: [DONE]\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
@@ -91,6 +113,7 @@ def rebuild(req: RebuildRequest, request: Request) -> RebuildResponse:
 
     # Swap live state so following requests hit the fresh index.
     state.vectorstore = vectorstore
+    state.snapshot_date = parquet_snapshot_date(parquet_path)
     state.chain = build_rag_chain(
         vectorstore, state.llm, use_reranker=state.reranker_loaded
     )
@@ -107,14 +130,26 @@ def rebuild(req: RebuildRequest, request: Request) -> RebuildResponse:
     )
 
 
-@router.get("/health", response_model=HealthResponse)
-def health(
+@router.get("/metadata", response_model=MetadataResponse)
+def metadata(
+    request: Request,
     vectorstore: FAISS = Depends(get_vectorstore),
     llm: BaseChatModel = Depends(get_llm),
-) -> HealthResponse:
-    """Report liveness, indexed-document count and the active chat model."""
-    return HealthResponse(
+) -> MetadataResponse:
+    """Corpus identity card + active model config (also a healthcheck target).
+
+    ``snapshot_date`` and ``reranker_loaded`` are read from ``app.state`` (set at
+    startup and refreshed by ``/rebuild``); the rest is derived from the live
+    vectorstore, the chat model and the module-level model constants.
+    """
+    state = request.app.state
+    return MetadataResponse(
         status="ok",
-        index_size=len(vectorstore.index_to_docstore_id),
-        model=getattr(llm, "model", "unknown"),
+        n_events=len(vectorstore.index_to_docstore_id),
+        location=LOCATION,
+        snapshot_date=getattr(state, "snapshot_date", "unknown"),
+        embedding_model=EMBEDDING_MODEL,
+        llm_model=getattr(llm, "model", "unknown"),
+        reranker_model=DEFAULT_RERANKER_MODEL,
+        reranker_loaded=getattr(state, "reranker_loaded", False),
     )
