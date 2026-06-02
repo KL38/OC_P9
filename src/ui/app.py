@@ -53,9 +53,27 @@ def _render_sidebar() -> None:
             st.caption(
                 f"📍 {meta['location']} · snapshot {meta['snapshot_date']}\n\n"
                 f"🧠 LLM : {meta['llm_model']}\n\n"
-                f"🔎 embeddings : {meta['embedding_model']}\n\n"
-                f"♻️ reranker : {'actif' if meta['reranker_loaded'] else 'inactif'}"
+                f"🔎 embeddings : {meta['embedding_model']}"
             )
+            # Per-request reranker toggle. Initialised once from the corpus's
+            # availability, then owned by session_state (passing both `value` and
+            # `key` would trigger a Streamlit warning on rerun). Disabled when the
+            # cross-encoder did not load on the API side.
+            reranker_available = meta.get("reranker_loaded", False)
+            if "use_reranker" not in st.session_state:
+                st.session_state.use_reranker = reranker_available
+            st.toggle(
+                "♻️ Reranker",
+                key="use_reranker",
+                disabled=not reranker_available,
+                help=(
+                    "Réordonne les candidats avec un cross-encoder pour gagner "
+                    "en pertinence. Plus lent sur CPU — désactive-le pour des "
+                    "réponses plus rapides."
+                ),
+            )
+            if not reranker_available:
+                st.caption("⚠️ Reranker indisponible (modèle non chargé).")
 
         st.divider()
         if st.button(
@@ -69,6 +87,7 @@ def _render_sidebar() -> None:
 
 def _answer_question(question: str) -> None:
     """Append the user turn, stream the assistant answer, store both turns."""
+    use_reranker = st.session_state.get("use_reranker", True)
     st.session_state.messages.append({"role": "user", "content": question})
     with st.chat_message("user"):
         st.markdown(question)
@@ -76,11 +95,11 @@ def _answer_question(question: str) -> None:
     with st.chat_message("assistant"):
         start = time.perf_counter()
         try:
-            answer = st.write_stream(ask_stream(question))
+            answer = st.write_stream(ask_stream(question, use_reranker=use_reranker))
         except httpx.HTTPError:
             # Fallback to the single-block endpoint if streaming is unavailable.
             with st.spinner("Recherche en cours..."):
-                answer = ask(question)["answer"]
+                answer = ask(question, use_reranker=use_reranker)["answer"]
             st.markdown(answer)
         assistant_msg = {
             "role": "assistant",

@@ -55,9 +55,27 @@ def parquet_snapshot_date(path: Path | str) -> str:
     return datetime.fromtimestamp(mtime, tz=timezone.utc).strftime("%Y-%m-%d")
 
 
+def _select_chain(
+    request: Request, default_chain: Runnable, use_reranker: bool
+) -> Runnable:
+    """Pick the reranked chain when requested and available, else the fast one.
+
+    ``default_chain`` is the FAISS-only chain injected by ``get_chain``. The
+    reranked chain only exists on ``app.state`` when the cross-encoder loaded at
+    startup; if it didn't (``reranker_loaded`` False), the fast chain is returned
+    whatever the request asks, so a missing model degrades gracefully.
+    """
+    if use_reranker and getattr(request.app.state, "reranker_loaded", False):
+        return getattr(request.app.state, "chain_reranked", default_chain)
+    return default_chain
+
+
 @router.post("/ask", response_model=AskResponse)
-def ask(req: AskRequest, chain: Runnable = Depends(get_chain)) -> AskResponse:
+def ask(
+    req: AskRequest, request: Request, chain: Runnable = Depends(get_chain)
+) -> AskResponse:
     """Answer a single question from the indexed events (no chat history)."""
+    chain = _select_chain(request, chain, req.use_reranker)
     start = time.perf_counter()
     answer = chain.invoke({"question": req.question})
     elapsed_ms = int((time.perf_counter() - start) * 1000)
@@ -65,7 +83,9 @@ def ask(req: AskRequest, chain: Runnable = Depends(get_chain)) -> AskResponse:
 
 
 @router.post("/ask/stream")
-def ask_stream(req: AskRequest, chain: Runnable = Depends(get_chain)) -> StreamingResponse:
+def ask_stream(
+    req: AskRequest, request: Request, chain: Runnable = Depends(get_chain)
+) -> StreamingResponse:
     """Stream the answer token-by-token as Server-Sent Events.
 
     Each chunk is JSON-encoded inside the ``data:`` field so that newline-only
@@ -74,6 +94,7 @@ def ask_stream(req: AskRequest, chain: Runnable = Depends(get_chain)) -> Streami
     SSE event separator and get dropped. A final ``data: [DONE]`` sentinel marks
     completion.
     """
+    chain = _select_chain(request, chain, req.use_reranker)
 
     def event_stream() -> Iterator[str]:
         for chunk in chain.stream({"question": req.question}):
@@ -114,8 +135,11 @@ def rebuild(req: RebuildRequest, request: Request) -> RebuildResponse:
     # Swap live state so following requests hit the fresh index.
     state.vectorstore = vectorstore
     state.snapshot_date = parquet_snapshot_date(parquet_path)
-    state.chain = build_rag_chain(
-        vectorstore, state.llm, use_reranker=state.reranker_loaded
+    state.chain = build_rag_chain(vectorstore, state.llm, use_reranker=False)
+    state.chain_reranked = (
+        build_rag_chain(vectorstore, state.llm, use_reranker=True)
+        if state.reranker_loaded
+        else state.chain
     )
     logger.info(
         "Rebuild done (%s): +%d ~%d -%d in %.2fs",

@@ -37,17 +37,21 @@ def get_metadata(base_url: str | None = None) -> dict:
     return resp.json()
 
 
-def ask(question: str, base_url: str | None = None) -> dict:
+def ask(question: str, use_reranker: bool = True, base_url: str | None = None) -> dict:
     """Call ``POST /ask`` and return the full ``{answer, elapsed_ms}`` payload."""
     base = base_url or api_base_url()
     resp = httpx.post(
-        f"{base}/ask", json={"question": question}, timeout=_REQUEST_TIMEOUT
+        f"{base}/ask",
+        json={"question": question, "use_reranker": use_reranker},
+        timeout=_REQUEST_TIMEOUT,
     )
     resp.raise_for_status()
     return resp.json()
 
 
-def ask_stream(question: str, base_url: str | None = None) -> Iterator[str]:
+def ask_stream(
+    question: str, use_reranker: bool = True, base_url: str | None = None
+) -> Iterator[str]:
     """Yield answer chunks from ``POST /ask/stream`` (Server-Sent Events).
 
     Events are separated by a blank line; each carries a JSON-encoded ``data: ``
@@ -59,7 +63,7 @@ def ask_stream(question: str, base_url: str | None = None) -> Iterator[str]:
     with httpx.stream(
         "POST",
         f"{base}/ask/stream",
-        json={"question": question},
+        json={"question": question, "use_reranker": use_reranker},
         timeout=_REQUEST_TIMEOUT,
     ) as resp:
         resp.raise_for_status()

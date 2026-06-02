@@ -14,6 +14,11 @@ class AskRequest(BaseModel):
     """Body of ``POST /ask`` and ``POST /ask/stream``."""
 
     question: str = Field(min_length=1, max_length=500)
+    # Per-request reranker toggle, driven by the Streamlit sidebar switch.
+    # Defaults to True (best relevance); the UI flips it off for faster CPU
+    # responses. Ignored when the cross-encoder failed to load at startup — the
+    # API then falls back to the FAISS-only chain (see routes._select_chain).
+    use_reranker: bool = True
 
 
 # On verifie que la question n'est pas vide.

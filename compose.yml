@@ -1,0 +1,48 @@
+# Puls-Events RAG — two-service stack for the local demo.
+#   api : FastAPI RAG endpoint (:8000) — heavy ML image, bind-mounts ./data.
+#   ui  : Streamlit chat front-end (:8501) — light image, talks to api over HTTP.
+# One `docker compose up` builds and starts both.
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: puls-events-api
+    ports:
+      - "8000:8000"
+    # MISTRAL_API_KEY / ADMIN_API_KEY / MISTRAL_TEMPERATURE — never baked in.
+    env_file:
+      - .env
+    volumes:
+      # Parquet + FAISS index live on the host → /rebuild stays live in-container.
+      - ./data:/app/data
+      # Reranker model cache (~2.3 GB) persists across runs (no re-download).
+      - hf_cache:/root/.cache/huggingface
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/metadata').status==200 else 1)
+      interval: 30s
+      timeout: 5s
+      start_period: 180s
+      retries: 5
+
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile.ui
+    image: puls-events-ui
+    ports:
+      - "8501:8501"
+    # In the compose network the UI reaches the API by its service name.
+    environment:
+      - API_BASE_URL=http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  hf_cache:

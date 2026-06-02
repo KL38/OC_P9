@@ -1,0 +1,28 @@
+# syntax=docker/dockerfile:1
+#
+# UI image — Streamlit demo front-end. It talks to the API over HTTP and never
+# imports the RAG chain, so it only needs streamlit + httpx (no torch/faiss/
+# langchain). Versions are pinned to match uv.lock for reproducibility.
+
+FROM python:3.12-slim
+
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+
+ENV UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=1 \
+    PYTHONPATH=/app \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv pip install --system streamlit==1.58.0 httpx==0.28.1
+
+# Only the UI package is needed (src.ui imports nothing from the heavy stack).
+COPY src/__init__.py /app/src/__init__.py
+COPY src/ui/ /app/src/ui/
+
+EXPOSE 8501
+
+CMD ["streamlit", "run", "src/ui/app.py", \
+     "--server.address=0.0.0.0", "--server.port=8501"]

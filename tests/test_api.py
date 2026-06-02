@@ -52,6 +52,10 @@ def client() -> Iterator[TestClient]:
     app.dependency_overrides[get_chain] = lambda: _FakeChain()
     app.dependency_overrides[get_vectorstore] = lambda: _fake_vectorstore()
     app.dependency_overrides[get_llm] = _fake_llm
+    # Default to "reranker not loaded" so /ask hits the injected fast chain
+    # regardless of the use_reranker flag; tests that exercise the reranked path
+    # opt in explicitly. Avoids state leaking between tests on the module-level app.
+    app.state.reranker_loaded = False
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -83,6 +87,35 @@ def test_ask_valid_question(client: TestClient) -> None:
     body = resp.json()
     assert body["answer"]  # non-empty
     assert isinstance(body["elapsed_ms"], int)
+
+
+def test_ask_uses_reranked_chain_when_requested_and_loaded(client: TestClient) -> None:
+    """use_reranker=True + reranker_loaded → the reranked chain on app.state is used."""
+
+    class _RerankedChain(_FakeChain):
+        def invoke(self, _input: dict) -> str:
+            return "réponse rerankée"
+
+    app.state.reranker_loaded = True
+    app.state.chain_reranked = _RerankedChain()
+    resp = client.post("/ask", json={"question": "q", "use_reranker": True})
+    assert resp.status_code == 200
+    assert resp.json()["answer"] == "réponse rerankée"
+
+
+def test_ask_off_uses_fast_chain_even_when_reranker_loaded(client: TestClient) -> None:
+    """use_reranker=False → the fast (injected) chain is used despite reranker_loaded."""
+
+    class _RerankedChain(_FakeChain):
+        def invoke(self, _input: dict) -> str:
+            return "réponse rerankée"
+
+    app.state.reranker_loaded = True
+    app.state.chain_reranked = _RerankedChain()
+    resp = client.post("/ask", json={"question": "q", "use_reranker": False})
+    assert resp.status_code == 200
+    # The injected fast chain answered, not the reranked one.
+    assert resp.json()["answer"] == "réponse ancrée"
 
 
 def test_ask_empty_question_is_422(client: TestClient) -> None:

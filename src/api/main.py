@@ -54,10 +54,18 @@ async def lifespan(app: FastAPI):
         logger.error("Reranker unavailable, falling back to FAISS only: %s", exc)
         app.state.reranker_loaded = False
 
+    # Two chains so the UI can toggle reranking per request, with no rebuild:
+    #   - chain          : FAISS-only, fast (toggle off)
+    #   - chain_reranked : cross-encoder reranking (toggle on)
+    # If the reranker failed to load, both point to the FAISS-only chain so the
+    # reranked path degrades gracefully instead of erroring.
     app.state.chain = build_rag_chain(
-        app.state.vectorstore,
-        app.state.llm,
-        use_reranker=app.state.reranker_loaded,
+        app.state.vectorstore, app.state.llm, use_reranker=False
+    )
+    app.state.chain_reranked = (
+        build_rag_chain(app.state.vectorstore, app.state.llm, use_reranker=True)
+        if app.state.reranker_loaded
+        else app.state.chain
     )
     logger.info(
         "Startup complete: %d docs indexed, reranker=%s",
