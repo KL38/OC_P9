@@ -77,6 +77,19 @@ hors périmètre du POC.
 | **CI** | GitHub Actions | Tests à chaque push + automatisation de l'éval |
 | **Outillage** | uv, pytest, ruff, mypy | Gestion de dépendances, tests, lint, typage |
 
+### Justification des choix techniques
+
+| Choix | Décision | Pourquoi |
+|---|---|---|
+| **LLM `mistral-large-latest`, température 0** | Modèle de génération | L'écosystème Mistral est imposé par le brief ; le modèle `large` maximise la qualité des réponses ancrées. La température 0 rend la sortie **déterministe** — indispensable pour une évaluation Ragas reproductible. |
+| **Embeddings `mistral-embed` via API** | Vectorisation | Cohérence avec l'écosystème Mistral et **image Docker plus légère** (pas de modèle d'embeddings local à empaqueter). Choix révisé en cours de projet par rapport à une option BGE-M3 locale. |
+| **FAISS-CPU** | Vector store | Le corpus est petit (**1 574 vecteurs**) : la recherche CPU est instantanée, le GPU serait inutile. Garantit la **portabilité** (le brief recommande explicitement `faiss-cpu`). |
+| **Reranker `bge-reranker-v2-m3` (cross-encoder)** | Réordonnancement | La similarité vectorielle seule classe mal certaines requêtes bruitées. Le cross-encoder re-score le pool (`fetch_k=100`) et garde le **top-5** réellement pertinent. Activable/désactivable par requête (compromis pertinence/latence). |
+| **1 événement = 1 `Document` (pas de chunking)** | Granularité d'indexation | Un événement est une **unité sémantique atomique et courte** (titre, date, lieu, description). Le découper en chunks fragmenterait l'information et nuirait au retrieval. |
+| **Orchestration LCEL (pas d'agent)** | Architecture LangChain | Le POC est **single-turn** (sans mémoire conversationnelle, hors périmètre) : une chaîne LCEL déclarative est plus simple, plus lisible et suffisante. |
+| **Ragas plutôt qu'Exact Match** | Évaluation | Les réponses sont en langage naturel libre ; un Exact Match est inadapté. Ragas mesure la **fidélité au contexte** et la **pertinence sémantique** (cf. section [Évaluation](#évaluation-ragas)). |
+| **Fusion `/health` dans `/metadata`** | API | Un seul endpoint sert à la fois de **carte d'identité du corpus** et de cible de *healthcheck* Docker — moins de surface, une seule source de vérité. |
+
 <p align="right">(<a href="#readme-top">retour en haut</a>)</p>
 
 ## Architecture
@@ -158,6 +171,9 @@ flowchart TB
   (`page_content`) est lisible (titre, date en français, lieu, description…) ; les métadonnées
   portent les `*_ts` (timestamps epoch pour le filtrage temporel) et l'URL canonique **validée**
   (seuls les hôtes `openagenda.com` sont acceptés).
+- **`src/rag/embeddings.py`** — encode chaque `Document` avec `mistral-embed` en un vecteur de
+  **1 024 dimensions**, stocké dans un index FAISS `IndexFlatL2` (recherche L2 exacte, adaptée aux
+  1 574 vecteurs du corpus).
 - **`src/rag/index.py`** — construit / rafraîchit l'index FAISS, en utilisant l'`uid` Open Agenda
   comme identifiant FAISS (permet le refresh incrémental par `uid` : ajout / mise à jour / suppression).
 - **`src/rag/chain.py`** — la chaîne LCEL. Le retriever sur-échantillonne (`fetch_k=100`), applique
@@ -322,6 +338,45 @@ moyenne globale. Seuils : `faithfulness` et `answer_relevancy` **≥ 0,70**.
 > `context_recall`) sont reportées à titre indicatif (non gated). Détails par catégorie dans
 > [`eval/reports/2026-05-29.md`](eval/reports/2026-05-29.md).
 
+### Analyse qualitative (par catégorie)
+
+| Catégorie | faithfulness | answer_relevancy | Lecture |
+|---|---|---|---|
+| `in_corpus` | 1,000 | 0,912 | Réponses **ancrées** : événements réels, dates/lieux corrects, sources citées. |
+| `edge_accessibility` | 1,000 | 0,965 | Robuste sur les questions d'accessibilité. |
+| `edge_ambiguous` | 1,000 | 0,812 | Gère bien les formulations ambiguës. |
+| `edge_short` | 0,857 | 0,786 | Tient sur les requêtes très courtes. |
+| `out_of_corpus` | 0,000 | 0,000 | **Comportement voulu** : le système ne répond pas et renvoie la phrase de fallback (anti-hallucination) — il n'y a donc rien à « ancrer », d'où les zéros. |
+| `temporal` | 0,375 | 0,351 | **Point faible identifié** : le raisonnement fin sur les plages de dates reste limité. |
+
+**Lecture d'ensemble.** Sur les questions in-corpus, le système est **fidèle** (faithfulness = 1,0) :
+il ne fabrique pas d'information et cite ses sources. Le score nul en *out-of-corpus* n'est **pas** un
+échec mais la **preuve de l'anti-hallucination** — face à une question sans réponse dans le corpus, le
+modèle refuse d'inventer et renvoie le fallback. La marge de progression principale est le
+**raisonnement temporel**.
+
+### Métriques de contexte (non gated)
+
+| Métrique | in-corpus | Toutes questions |
+|---|---|---|
+| `context_precision` | 0,333 | 0,245 |
+| `context_recall` | 0,819 | 0,372 |
+
+Ces deux métriques **ne conditionnent volontairement pas le gate** — et leurs scores, en apparence
+bas, sont **attendus et acceptables** ici :
+
+- **`context_recall` (0,819 in-corpus)** est la métrique qui compte le plus pour un RAG : elle mesure
+  si l'information nécessaire pour répondre est **bien présente** dans le contexte récupéré. À 0,82
+  in-corpus, le retrieval ramène l'info pertinente dans la grande majorité des cas. La moyenne globale
+  (0,372) est mécaniquement tirée vers le bas par `out_of_corpus` et `temporal`, où le recall vaut 0
+  (aucun contexte pertinent à récupérer / échec temporel documenté plus bas).
+- **`context_precision` (0,333 in-corpus)** est modérée **par conception** : on sur-échantillonne
+  (`fetch_k=100` → top-5) pour donner un large pool au reranker, donc le top-5 final contient parfois
+  des événements proches mais non strictement pertinents (du **bruit**). Ce bruit **n'est pas un
+  problème**, et c'est le point clé : la `faithfulness` à **1,0** prouve que le LLM **ignore le bruit**
+  et n'exploite que l'information réellement pertinente. Une précision basse n'aurait été grave que si
+  elle s'était traduite par des hallucinations — ce qui n'est pas le cas.
+
 <p align="right">(<a href="#readme-top">retour en haut</a>)</p>
 
 ## Tests & intégration continue
@@ -398,17 +453,24 @@ OC_P9/
 
 **Limites observées (documentées par l'évaluation) :**
 
-- **Questions temporelles** : score plus faible — le filtrage par dates est solide, mais le
-  raisonnement fin sur des plages de dates reste limité.
-- **`context_precision` basse** : le sur-échantillonnage (`fetch_k=100`) introduit du bruit dans le
-  contexte, mais l'information pertinente y est presque toujours présente (recall élevé in-corpus) et
-  le LLM la restitue correctement (faithfulness = 1,0).
+- **Raisonnement temporel** (point faible mesuré, cf. catégorie `temporal`) : le système ne fait
+  **pas de filtrage structuré par date demandée**. La date n'est présente que sous forme de **texte**
+  dans le `page_content` (matching sémantique flou : « 23 juin » ≈ « 24 juin » dans l'espace
+  vectoriel), et le seul filtre sur les timestamps est le `future_only` (retrait du passé). Le
+  **reranker atténue largement** ce problème : le cross-encoder re-score les ~100 candidats remontés
+  par FAISS et affine sur la date au niveau sémantique — ce qui fonctionne bien **tant que le nombre
+  d'événements de la période reste sous le seuil `fetch_k=100`**.
 - **Free-tier Mistral** : limites de débit (erreurs 429) qui imposent un *backoff* lors des runs d'éval.
 - **Latence du reranker sur CPU** : performant sur GPU, le cross-encoder est lent sur CPU (d'où le
   toggle par requête côté API/UI).
 
 **Perspectives :**
 
+- **Retrieval temporel structuré** : un `SelfQueryRetriever` (LangChain) traduirait la question en
+  **filtre structuré sur les timestamps** (plage de dates) + requête sémantique, levant la limite du
+  raisonnement temporel décrite ci-dessus. L'infrastructure de filtrage metadata existe déjà
+  (`future_only`) ; il manque l'étape de parsing de la question vers une plage. **Hors périmètre de
+  ce POC.**
 - Exposer les **sources** comme champ structuré dans la réponse de l'API.
 - **Monitoring Ragas en continu** (et pas seulement ponctuel).
 - **Upload HTTP** du Parquet pour un `/rebuild` sans accès au système de fichiers.

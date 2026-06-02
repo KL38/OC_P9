@@ -27,7 +27,8 @@
       "Bash(gh auth *)",
       "WebFetch(domain:docs.streamlit.io)",
       "WebFetch(domain:docs.astral.sh)",
-      "PowerShell(uv run python -c \"import pandas as pd; df=pd.read_parquet\\('data/processed/events.parquet'\\); print\\('rows:', len\\(df\\)\\); print\\('cols:', len\\(df.columns\\)\\)\")"
+      "PowerShell(uv run python -c \"import pandas as pd; df=pd.read_parquet\\('data/processed/events.parquet'\\); print\\('rows:', len\\(df\\)\\); print\\('cols:', len\\(df.columns\\)\\)\")",
+      "PowerShell(uv run python -c \"import faiss; idx = faiss.read_index\\('data/index/faiss/index.faiss'\\); print\\('dim:', idx.d\\); print\\('ntotal:', idx.ntotal\\); print\\('type:', type\\(idx\\).__name__\\)\")"
     ]
   }
 }
