@@ -15,8 +15,8 @@ flowchart TB
 
     subgraph ING["🛠️ INDEXATION — hors-ligne · vue flux de donnees"]
         direction TB
-        OA(["API Open Agenda"]) -->|"fetch.py"| RAW["Evenements bruts"]
-        RAW -->|"preprocess.py : nettoyage + filtrage (Lyon, < 1 an)"| PARQUET[("events.parquet")]
+        OA(["API Open Agenda"]) -->|"fetch.py : requete filtree (Lyon, < 1 an)"| RAW["Evenements bruts"]
+        RAW -->|"preprocess.py : nettoyage (HTML, dates, lignes invalides)"| PARQUET[("events.parquet")]
         PARQUET -->|"documents.py"| DOCS["LangChain Documents<br/>(1 evenement = 1 Document)"]
         DOCS -->|"embeddings.py : mistral-embed"| VEC["Vecteurs semantiques"]
         VEC -->|"index.py : build / refresh (par uid)"| FAISS[("Index FAISS<br/>data/index/faiss/")]
@@ -30,7 +30,7 @@ flowchart TB
 
         subgraph CHAIN["Chaine LCEL · chain.py"]
             direction TB
-            RET["Retriever FAISS<br/>recherche semantique + filtre dates futures"] -->|"fetch_k = 100 candidats"| RR["Reranker<br/>bge-reranker-v2-m3"]
+            RET["Retriever FAISS<br/>recherche semantique<br/>fetch_k = 100 candidats"] -->|"filtre dates futures"| RR["Reranker<br/>bge-reranker-v2-m3"]
             RR -->|"top-k = 5 documents"| ASM["Assemblage du prompt<br/>prompts.py"]
             SYS["📜 Prompt systeme ancre<br/>8 consignes anti-hallucination<br/>+ exemples few-shot + fallback"] --> ASM
             ASM -->|"prompt complet<br/>(systeme + contexte top-5 + date + question)"| LLM["ChatMistralAI<br/>mistral-large-latest (temp = 0)"]

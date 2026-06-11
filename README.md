@@ -103,8 +103,8 @@ flowchart TB
 
     subgraph ING["🛠️ INDEXATION — hors-ligne · vue flux de donnees"]
         direction TB
-        OA(["API Open Agenda"]) -->|"fetch.py"| RAW["Evenements bruts"]
-        RAW -->|"preprocess.py : nettoyage + filtrage (Lyon, < 1 an)"| PARQUET[("events.parquet")]
+        OA(["API Open Agenda"]) -->|"fetch.py : requete filtree (Lyon, < 1 an)"| RAW["Evenements bruts"]
+        RAW -->|"preprocess.py : nettoyage (HTML, dates, lignes invalides)"| PARQUET[("events.parquet")]
         PARQUET -->|"documents.py"| DOCS["LangChain Documents<br/>(1 evenement = 1 Document)"]
         DOCS -->|"embeddings.py : mistral-embed"| VEC["Vecteurs semantiques"]
         VEC -->|"index.py : build / refresh (par uid)"| FAISS[("Index FAISS<br/>data/index/faiss/")]
@@ -118,7 +118,7 @@ flowchart TB
 
         subgraph CHAIN["Chaine LCEL · chain.py"]
             direction TB
-            RET["Retriever FAISS<br/>recherche semantique + filtre dates futures"] -->|"fetch_k = 100 candidats"| RR["Reranker<br/>bge-reranker-v2-m3"]
+            RET["Retriever FAISS<br/>recherche semantique<br/>fetch_k = 100 candidats"] -->|"filtre dates futures"| RR["Reranker<br/>bge-reranker-v2-m3"]
             RR -->|"top-k = 5 documents"| ASM["Assemblage du prompt<br/>prompts.py"]
             SYS["📜 Prompt systeme ancre<br/>8 consignes anti-hallucination<br/>+ exemples few-shot + fallback"] --> ASM
             ASM -->|"prompt complet<br/>(systeme + contexte top-5 + date + question)"| LLM["ChatMistralAI<br/>mistral-large-latest (temp = 0)"]
@@ -163,9 +163,10 @@ flowchart TB
 
 ### Rôle des composants clés
 
-- **`src/data/fetch.py`** — pagine l'API Opendatasoft (100 enregistrements/appel) et consolide le
-  payload brut.
-- **`src/data/preprocess.py`** — aplatit, nettoie et filtre (Lyon, fenêtre glissante d'un an) →
+- **`src/data/fetch.py`** — pagine l'API Opendatasoft (100 enregistrements/appel) avec une requête
+  **filtrée à la source** (`where` : Lyon, fenêtre glissante d'un an) et consolide le payload brut.
+- **`src/data/preprocess.py`** — aplatit les enregistrements, nettoie le HTML, normalise les dates
+  et écarte les lignes inexploitables (sans description ou sans date) →
   `events.parquet` (1 574 lignes × 57 colonnes).
 - **`src/rag/documents.py`** — transforme **1 événement en 1 `Document`** : le texte embarqué
   (`page_content`) est lisible (titre, date en français, lieu, description…) ; les métadonnées
@@ -413,8 +414,8 @@ OC_P9/
 │       └── ragas-eval.yml   # Éval Ragas (manuel + tags v*)
 ├── src/
 │   ├── data/            # Ingestion & préparation
-│   │   ├── fetch.py         # Pagination de l'API Opendatasoft (Open Agenda)
-│   │   └── preprocess.py    # Nettoyage, filtrage (Lyon, < 1 an) → Parquet
+│   │   ├── fetch.py         # API Opendatasoft, requête filtrée (Lyon, < 1 an)
+│   │   └── preprocess.py    # Aplatissement + nettoyage (HTML, dates) → Parquet
 │   ├── rag/             # Cœur RAG
 │   │   ├── documents.py     # DataFrame → LangChain Documents (1 event = 1 doc)
 │   │   ├── embeddings.py    # Wrapper MistralAIEmbeddings (mistral-embed)
