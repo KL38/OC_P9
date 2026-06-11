@@ -407,6 +407,10 @@ Deux workflows **GitHub Actions** :
 
 ```
 OC_P9/
+├── .github/
+│   └── workflows/       # Intégration continue (GitHub Actions)
+│       ├── tests.yml        # Tests pytest à chaque push / pull request
+│       └── ragas-eval.yml   # Éval Ragas (manuel + tags v*)
 ├── src/
 │   ├── data/            # Ingestion & préparation
 │   │   ├── fetch.py         # Pagination de l'API Opendatasoft (Open Agenda)
@@ -434,14 +438,17 @@ OC_P9/
 ├── tests/               # Suite pytest (fetch, preprocess, documents, index, chain, api, ui)
 ├── eval/
 │   ├── golden_set.json      # 15 Q/A annotées
-│   ├── fixtures/            # Corpus gelé (index FAISS reproductible pour l'éval)
-│   └── reports/            # Rapports Ragas générés (JSON + Markdown)
-├── notebooks/           # Exploration & itérations (dataset, retriever, reranker, RAG end-to-end)
-├── livrables/           # Schéma d'architecture (SVG) + présentation
+│   ├── fixtures/            # Corpus gelé (events.parquet + index FAISS) pour l'éval
+│   └── reports/             # Rapports Ragas générés (JSON + Markdown)
+├── notebooks/           # Exploration & itérations (00 → 04 : dataset, smoke test
+│                        # Mistral, retriever, reranker, RAG end-to-end)
+├── livrables/           # Schéma d'architecture (SVG/MD), diagrammes + présentation
+├── conftest.py          # Config pytest (rend la racine importable → src.*)
 ├── Dockerfile           # Image API (multi-stage uv → runtime slim, torch cu128)
 ├── Dockerfile.ui        # Image UI Streamlit (légère : streamlit + httpx)
 ├── compose.yml          # Stack 2 services (api :8000 + ui :8501)
-├── pyproject.toml       # Dépendances (uv)
+├── pyproject.toml       # Dépendances (uv) + config pytest
+├── uv.lock              # Versions verrouillées (reproductibilité de uv sync)
 └── .env.example         # Modèle de configuration
 ```
 

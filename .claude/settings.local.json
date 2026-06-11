@@ -28,7 +28,16 @@
       "WebFetch(domain:docs.streamlit.io)",
       "WebFetch(domain:docs.astral.sh)",
       "PowerShell(uv run python -c \"import pandas as pd; df=pd.read_parquet\\('data/processed/events.parquet'\\); print\\('rows:', len\\(df\\)\\); print\\('cols:', len\\(df.columns\\)\\)\")",
-      "PowerShell(uv run python -c \"import faiss; idx = faiss.read_index\\('data/index/faiss/index.faiss'\\); print\\('dim:', idx.d\\); print\\('ntotal:', idx.ntotal\\); print\\('type:', type\\(idx\\).__name__\\)\")"
+      "PowerShell(uv run python -c \"import faiss; idx = faiss.read_index\\('data/index/faiss/index.faiss'\\); print\\('dim:', idx.d\\); print\\('ntotal:', idx.ntotal\\); print\\('type:', type\\(idx\\).__name__\\)\")",
+      "PowerShell(Get-ChildItem $env:USERPROFILE\\\\.claude | Select-Object Mode, Name)",
+      "PowerShell(git -C c:\\\\Users\\\\Kevin\\\\projects\\\\OC_P9 status --short)",
+      "PowerShell(git -C c:\\\\Users\\\\Kevin\\\\projects\\\\OC_P9 log --oneline -10)",
+      "PowerShell(Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::OpenRead\\('c:\\\\Users\\\\Kevin\\\\projects\\\\OC_P9\\\\livrables\\\\Kevin Lebayle.zip'\\).Entries | Select-Object FullName, Length)",
+      "PowerShell(gh run list --repo \\(git -C c:\\\\Users\\\\Kevin\\\\projects\\\\OC_P9 remote get-url origin\\) --limit 5)",
+      "PowerShell(git -C c:\\\\Users\\\\Kevin\\\\projects\\\\OC_P9 remote -v)",
+      "PowerShell(git -C c:\\\\Users\\\\Kevin\\\\projects\\\\OC_P9 log --oneline origin/main..main)",
+      "PowerShell(git -C c:\\\\Users\\\\Kevin\\\\projects\\\\OC_P9 diff --stat)",
+      "PowerShell(git -C c:\\\\Users\\\\Kevin\\\\projects\\\\OC_P9 ls-files)"
     ]
   }
 }
